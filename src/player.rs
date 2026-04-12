@@ -1,8 +1,7 @@
-use crate::textures::SpriteSheet;
+use crate::textures::{SheetImages, SpriteEntity};
 use ggez::glam::Vec2;
-use ggez::graphics::Canvas;
-use ggez::input::keyboard::KeyCode;
-use ggez::{graphics, Context, GameResult};
+use ggez::graphics::Rect;
+use ggez::{Context, GameResult};
 
 pub struct InputState{
     pub movement: Vec2, // which direction do we want to go
@@ -14,29 +13,34 @@ impl Default for InputState {
     }
 }
 
+#[derive(PartialEq, Eq)] // telling the compiler to try and implement == yourself
+enum PlayerAnimationTypes{
+    Idle,
+    Running,
+}
+
 struct AnimationData {
     flipped: bool,
-    current_animation: String
+    current_animation: PlayerAnimationTypes
 }
 
 pub struct Player{
     pub position: Vec2,
     speed: Vec2,
     angle: f32,
-    sprite_sheet: SpriteSheet,
     animation_data: AnimationData
 }
 
+
 impl Player{
-    pub fn new(ctx: &mut Context, position: (f32, f32)) -> Player{
+    pub fn new(_ctx: &mut Context, initial_position: (f32, f32)) -> Player{
         Player{
-            position: Vec2::new(position.0, position.1),
+            position: Vec2::new(initial_position.0, initial_position.1),
             speed: Vec2::new(0.0, 0.0),
             angle: 0.0,
-            sprite_sheet: SpriteSheet::new(ctx, "Ani"),
             animation_data: AnimationData{
                 flipped: false,
-                current_animation: "Idle".to_string()
+                current_animation: PlayerAnimationTypes::Idle
             }
         }
     }
@@ -56,10 +60,10 @@ impl Player{
             self.animation_data.flipped = false;
         }
         if self.speed.length() > 5.0{
-            self.animation_data.current_animation = "Run".to_string();
+            self.animation_data.current_animation = PlayerAnimationTypes::Running
         }
         else{
-            self.animation_data.current_animation = "Idle".to_string();
+            self.animation_data.current_animation = PlayerAnimationTypes::Idle;
         }
         self.speed /= 1.05;
 
@@ -68,7 +72,6 @@ impl Player{
         }
         if self.position.x > 1920.0{
             self.position.x = 1920.0;
-            // println!("Pose: {}", self.position.x)
         }
         if self.position.y < 0.0{
             self.position.y = 0.0;
@@ -78,53 +81,7 @@ impl Player{
         }
     }
 
-    pub fn draw(&mut self, canvas: &mut Canvas){
-        // currently uses index, todo: make the animation handle most of the draw logic.
-        // not exactly sure how to do it but probably to change the get_animation_frame somehow or remove it and use a draw_animation something?
-        let image_index: u8;
-        if self.animation_data.current_animation == "Idle"{
-            image_index = (self.angle.abs() / (3.15 / 10.0)).floor() as u8
-        }
-        else{
-            image_index = 0;
-        }
-
-        let mut effect = Vec2::new(1.0, 1.0);
-        // default is 1(facing_right) so no need to handle that
-        if self.animation_data.current_animation == "Idle"{
-            if self.angle.is_sign_negative(){
-                effect.x = -1.0;
-            }
-        }else if self.animation_data.flipped{
-            effect.x = -1.0;
-        }
-        if self.speed.x.abs() > 1.0{
-            effect.y *= (1.0 - self.speed.x.abs() / 20.0).max(0.5) // squishes the player to make it feel like it has motion
-        }
-
-
-        if let Some(source_rect) = self.sprite_sheet.get_animation_frame(&self.animation_data.current_animation, image_index){
-            let dest_rect = graphics::Rect::new(
-                self.position.x,
-                self.position.y,
-                1.0,
-                1.0
-            );
-
-            canvas.draw(&self.sprite_sheet.sprite_sheet_image,
-                        graphics::DrawParam::new()
-                            .src(*source_rect)
-                            .dest_rect(dest_rect)
-                            // .rotation(rotation_rads)
-                            .offset(Vec2::new(0.5, 0.5))
-                            .scale(effect)
-            )
-        }
-    }
-
-    pub fn handle_input(&mut self, input: &InputState, delta_time: f32) -> GameResult{
-        // example had "input" struct with xaxis, yaxis, and shoot, And keydown set them to 1 or -1 and keyup reset them to 0.
-        // also match input.event.logical_key then Key::Named(NamedKey::ArrowLeft){} or Key::Character(c).
+    pub fn handle_input(&mut self, input: &InputState, _delta_time: f32) -> GameResult{
         if input.movement.x != 0.0{
             self.speed.x = input.movement.x * 20.0;
         }
@@ -138,5 +95,56 @@ impl Player{
         self.angle = angle_rad;
 
         Ok(())
+    }
+}
+
+impl SpriteEntity for Player{
+    fn get_sheet_image() -> SheetImages {
+        SheetImages::Player
+    }
+
+    fn get_rects(&self) -> [Rect; 2] {
+        let image_index: u8;
+        if self.animation_data.current_animation == PlayerAnimationTypes::Idle{
+            image_index = 5 + (self.angle.abs() / (3.15 / 10.0)).floor() as u8
+        }
+        else{ // running
+            image_index = 0;
+        }
+
+        let mut effect = Vec2::new(1.0, 1.0);
+        // default is 1(facing_right) so no need to handle that
+        if self.animation_data.current_animation == PlayerAnimationTypes::Idle{
+            if self.angle.is_sign_negative(){
+                effect.x = -1.0; // making the output rect have negative width flips the image.
+            }
+        }else if self.animation_data.flipped{
+            effect.x = -1.0;
+        }
+        if self.speed.x.abs() > 1.0{
+            effect.y *= (1.0 - self.speed.x.abs() / 20.0).max(0.5) // squishes the player to make it feel like it has motion
+        }
+
+        // Better way is to read the values from a config file but seeing as the data of the rectangles here are uniform(x+64*n, y+64*n, 64, 64)
+        // and the run/walk are simply rows 0 and 2,3 I'm fine with hardcoding it for now.
+        let mut source_rect = Rect::new(0.0, 0.0, 64.0, 64.0);
+        if image_index < 5 { // running frames:
+            source_rect.x = 64.0 * image_index as f32;
+            source_rect.y = 0.0;
+        }
+        else{
+            source_rect.x = 64.0 * (image_index % 5) as f32; // 5 columns per row so % would divide the lines nicely.
+            source_rect.y = 128.0 + (image_index > 9) as i32 as f32 * 64.0; // bool converts to 1 then converts to 1.0
+        }
+
+        // The source rect is in texture coordinates(from 0.1) so we need to divide the x values by image width and y values by image height.
+        source_rect.x /= 320.0;
+        source_rect.y /= 512.0;
+        source_rect.w /= 320.0;
+        source_rect.h /= 512.0;
+        [
+            source_rect,
+            Rect::new(self.position.x, self.position.y, effect.x, effect.y),
+        ]
     }
 }

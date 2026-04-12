@@ -4,19 +4,18 @@ mod player;
 
 use ggez::{event, graphics, Context, GameResult};
 use std::{env, path};
-use ggez::context::{HasMut};
 use ggez::graphics::Color;
 use ggez::glam::{Vec2};
 use ggez::input::keyboard::{KeyCode, KeyInput};
 use crate::player::{InputState, Player};
-
-
+use crate::textures::Animator;
 
 struct GameState{
     player: Player,
 }
 
 struct Game {
+    animator: Animator,
     state: GameState,
     input: InputState,
 }
@@ -29,6 +28,7 @@ impl Game{
         // width, height = ctx.gfx.drawable_size();
 
         Ok(Game {
+            animator: Animator::new(ctx),
             state,
             input: InputState::default(),
         })
@@ -53,7 +53,9 @@ impl event::EventHandler for Game {
         // check this later:
         // let mut canvas = graphics::Canvas::from_screen_image(ctx, &mut self.screen, Color::BLACK);
 
-        self.state.player.draw(&mut canvas);
+        self.animator.draw(&mut canvas, std::slice::from_ref(&self.state.player));
+
+        // self.state.player.draw(&mut canvas);
 
         canvas.draw(
             &graphics::Text::new("Hello world!"),
@@ -108,10 +110,10 @@ impl event::EventHandler for Game {
 fn main() -> GameResult {
     let resource_dir = if let Ok(manifest_dir) = env::var("CARGO_MANIFEST_DIR") {
         let mut path = path::PathBuf::from(manifest_dir);
-        path.push("resources");
+        path.push("resources/");
         path
     } else {
-        path::PathBuf::from("./resources")
+        path::PathBuf::from("./resources/")
     };
     let cb = ggez::ContextBuilder::new("Game", "Me")
         .add_resource_path(resource_dir)
@@ -120,8 +122,6 @@ fn main() -> GameResult {
                          .dimensions(1920.0, 1080.0)
                          .fullscreen_type(ggez::conf::FullscreenType::Desktop) // never set this to true
         );
-
-        ;
 
     let (mut ctx, event_loop) = cb.build()?;
 
